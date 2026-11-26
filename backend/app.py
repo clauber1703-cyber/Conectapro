@@ -313,9 +313,11 @@ class API(BaseHTTPRequestHandler):
 
         if caminho == "/api/profissionais":
             with conectar() as db:
-                linhas = db.execute(
-                    "SELECT * FROM profissionais ORDER BY id DESC"
-                ).fetchall()
+                linhas = db.execute("""
+                    SELECT * FROM profissionais
+                    WHERE LOWER(status_pagamento) = 'pago'
+                    ORDER BY id DESC
+                """).fetchall()
             lista = []
             for linha in linhas:
                 item = dict(linha)
