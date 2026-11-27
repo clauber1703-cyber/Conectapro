@@ -56,7 +56,7 @@
 <button class="category" data-name="sobrancelha designer design sobrancelhas"><span class="emoji">✨</span><strong>Designer de sobrancelhas</strong><small>Design e cuidados</small></button>
 <button class="category" data-name="costureira costura ajustes roupas consertos"><span class="emoji">🧵</span><strong>Costureira</strong><small>Ajustes e consertos de roupas</small></button>
 </div><div id="vazio" class="empty">Nenhuma categoria encontrada. Tente outro termo.</div>
-<div class="notice"><strong>Versão de demonstração:</strong> esta página apresenta a ideia do ConectaPro. Os cadastros, a localização ao vivo, os profissionais reais e o envio de pedidos ainda serão implementados.</div>
+<div class="notice"><strong>ConectaPro:</strong> encontre profissionais, solicite orçamentos e acompanhe seu atendimento.</div>
 <div class="sectionhead"><div><h2>Como funciona</h2><div class="muted">Um caminho simples entre cliente e profissional.</div></div></div>
 <div class="steps"><div class="step"><b>1. Escolha o serviço</b><p>Encontre a categoria e informe o que precisa, com fotos se necessário.</p></div><div class="step"><b>2. Encontre profissionais</b><p>Veja disponibilidade e reputação dos profissionais participantes.</p></div><div class="step"><b>3. Solicite um orçamento</b><p>Envie seu pedido e converse com profissionais para combinar os detalhes.</p></div></div>
 <div class="cta"><div><h2>Você trabalha com serviços?</h2><p>Prepare seu perfil para apresentar seu trabalho no ConectaPro.</p></div><button class="btn" id="profissional">Tenho interesse em ser profissional</button></div>
@@ -94,7 +94,7 @@
     <input id="fotos-pedido" type="file" accept="image/*" multiple>
     <div id="preview-pedido" class="photo-previews"></div>
     <p class="photo-help">Dica: evite mostrar documentos, rostos ou informações pessoais nas fotos.</p>
-    <button type="submit">Preparar pedido</button>
+    <button type="submit">Enviar pedido</button>
   </form>
 </section>
 
@@ -104,7 +104,7 @@
   <label for="fotos-portfolio"><strong>Escolha fotos dos seus trabalhos</strong></label>
   <input id="fotos-portfolio" type="file" accept="image/*" multiple>
   <div id="preview-portfolio" class="photo-previews"></div>
-  <p class="photo-help">Nesta demonstração, as fotos aparecem apenas neste aparelho. O envio permanente será implementado depois.</p>
+  <p class="photo-help">Prévia das fotos selecionadas neste aparelho. Para enviar fotos do serviço, use o formulário de pedido do cliente.</p>
 </section>
 
 
@@ -134,7 +134,7 @@
 </select></div>
 <div class="campo"><label for="prof-descricao">Descrição dos serviços</label><textarea id="prof-descricao" maxlength="700" placeholder="Conte sua experiência e os serviços que realiza."></textarea></div>
 <div class="campo"><label for="prof-fotos">Fotos dos trabalhos (máximo 4)</label><input id="prof-fotos" type="file" accept="image/*" multiple><div id="prof-preview" class="fotos-perfil"></div></div>
-<p class="aviso-cadastro">Demonstração: o perfil fica salvo somente neste navegador. Ainda não aparece para outros clientes. Informe apenas um WhatsApp que você autoriza divulgar.</p>
+<p class="aviso-cadastro">O perfil ficará visível aos clientes após a confirmação do pagamento.</p>
 <button class="btn-cadastro" type="submit">Salvar meu perfil</button>
 </form>
 
@@ -206,9 +206,78 @@ function configurarPreview(inputId, previewId) {
 }
 configurarPreview('fotos-pedido', 'preview-pedido');
 configurarPreview('fotos-portfolio', 'preview-portfolio');
-document.getElementById('form-pedido')?.addEventListener('submit', event => {
+document.getElementById('form-pedido')?.addEventListener('submit', async event => {
   event.preventDefault();
-  alert('Pedido demonstrativo preparado! O envio aos profissionais será implementado na próxima etapa. Nenhuma informação foi enviada.');
+  const form = event.currentTarget;
+  const botao = form.querySelector('button[type="submit"]');
+  const arquivos = Array.from(document.getElementById('fotos-pedido')?.files || []);
+
+  if (arquivos.length > 4) {
+    alert('Envie no máximo 4 fotos.');
+    return;
+  }
+  if (arquivos.some(file => !file.type.startsWith('image/'))) {
+    alert('Selecione somente arquivos de imagem.');
+    return;
+  }
+  if (arquivos.some(file => file.size > 1400 * 1024)) {
+    alert('Cada foto deve ter até 1,4 MB. Escolha imagens menores.');
+    return;
+  }
+
+  const lerFoto = file => new Promise((resolve, reject) => {
+    const leitor = new FileReader();
+    leitor.onload = () => resolve(leitor.result);
+    leitor.onerror = () => reject(new Error('Não foi possível ler uma das fotos.'));
+    leitor.readAsDataURL(file);
+  });
+
+  if (botao) {
+    botao.disabled = true;
+    botao.textContent = 'Enviando pedido...';
+  }
+
+  try {
+    const fotos = await Promise.all(arquivos.map(lerFoto));
+    const dados = {
+      nome: document.getElementById('pedido-nome').value.trim(),
+      whatsapp: document.getElementById('pedido-whatsapp').value.trim(),
+      regiao: document.getElementById('pedido-regiao').value.trim(),
+      categoria: document.getElementById('categoria-pedido').value,
+      descricao: document.getElementById('descricao-pedido').value.trim(),
+      fotos
+    };
+
+    const resposta = await fetch('/api/pedidos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(dados)
+    });
+    const resultado = await resposta.json();
+
+    if (!resposta.ok || !resultado.ok) {
+      throw new Error(resultado.erro || 'Não foi possível enviar o pedido.');
+    }
+
+    const quantidade = Number(resultado.profissionais_notificados || 0);
+    if (quantidade > 0) {
+      alert('Pedido enviado! ' + quantidade + ' profissional(is) com pagamento confirmado já pode(m) visualizar seu pedido na área do profissional.');
+    } else {
+      alert('Pedido recebido! Ainda não encontramos profissional com pagamento confirmado nesta categoria.');
+    }
+
+    form.reset();
+    const preview = document.getElementById('preview-pedido');
+    if (preview) preview.replaceChildren();
+
+  } catch (erro) {
+    alert(erro.message || 'Falha ao enviar o pedido. Tente novamente.');
+  } finally {
+    if (botao) {
+      botao.disabled = false;
+      botao.textContent = 'Enviar pedido';
+    }
+  }
 });
 
 
@@ -337,17 +406,13 @@ document.getElementById('form-pedido')?.addEventListener('submit', event => {
    area.appendChild(aviso);
   }
   const nota=document.createElement('p');nota.className='aviso-cadastro';
-  nota.textContent='Perfil demonstrativo neste aparelho; ainda não publicado para outros usuários.';
+  nota.textContent='Cadastro recebido. O perfil será exibido publicamente após a confirmação do pagamento.';
   area.appendChild(nota);
  }
 
- try{
-  const salvo=localStorage.getItem('conectapro_perfil_profissional');
-  if(salvo){
-   const perfil=JSON.parse(salvo);
-   render(perfil);
-  }
- }catch(e){}
+ try {
+  localStorage.removeItem('conectapro_perfil_profissional');
+ } catch(e) {}
 
  form.addEventListener('submit', async event=>{
   event.preventDefault();
@@ -392,11 +457,7 @@ document.getElementById('form-pedido')?.addEventListener('submit', event => {
 
    perfil.id=resultado.id;
 
-   try{
-    localStorage.setItem('conectapro_perfil_profissional',JSON.stringify(perfil));
-   }catch(erro){
-    console.warn('Perfil salvo no servidor; armazenamento local indisponível.');
-   }
+
 
    render(perfil);
    form.reset();
