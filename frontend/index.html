@@ -65,6 +65,14 @@
   <h2>📸 Mostre o serviço que você precisa</h2>
   <p>Descreva o problema e, se puder, envie fotos para ajudar o profissional a preparar o orçamento.</p>
   <form id="form-pedido">
+    <label for="pedido-nome"><strong>Seu nome</strong></label>
+    <input id="pedido-nome" type="text" maxlength="100" required placeholder="Seu nome completo">
+
+    <label for="pedido-whatsapp"><strong>Seu WhatsApp com DDD</strong></label>
+    <input id="pedido-whatsapp" type="tel" maxlength="25" required placeholder="Ex.: (11) 99999-9999">
+
+    <label for="pedido-regiao"><strong>Bairro ou região do serviço</strong></label>
+    <input id="pedido-regiao" type="text" maxlength="150" required placeholder="Ex.: Vila Curuçá, São Paulo">
     <label for="categoria-pedido"><strong>Tipo de serviço</strong></label>
     <select id="categoria-pedido" required>
       <option value="">Escolha uma categoria</option>
@@ -496,13 +504,9 @@ document.getElementById('form-pedido')?.addEventListener('submit', event => {
        localStorage.setItem('conectapro_token_prestador', dados.token);
        localStorage.setItem('conectapro_prestador', JSON.stringify(dados.prestador));
 
-       mensagem.textContent = 'Acesso liberado! Bem-vindo, ' + dados.prestador.nome + '.';
-       const areaPrestador = document.getElementById('area-prestador');
-       if (areaPrestador) {
-         areaPrestador.hidden = false;
-         areaPrestador.textContent = 'Olá, ' + dados.prestador.nome + '! Seu acesso está ativo.';
-       }
-     } catch (erro) {
+       mensagem.textContent = 'Acesso liberado! Abrindo sua área profissional...';
+       window.location.href = '/prestador';
+} catch (erro) {
        mensagem.textContent = erro.message || 'Erro ao entrar.';
      } finally {
        if (botaoLogin) botaoLogin.disabled = false;

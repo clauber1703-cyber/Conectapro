@@ -12,6 +12,7 @@ import secrets
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend" / "index.html"
 ADMIN_PAGE = ROOT / "frontend" / "admin.html"
+PRESTADOR_PAGE = ROOT / "frontend" / "prestador.html"
 
 POSTGRES = bool(os.environ.get("DATABASE_URL", "").strip())
 
@@ -305,6 +306,8 @@ class API(BaseHTTPRequestHandler):
 
         if caminho in ("/admin", "/admin.html"):
             return self.pagina(ADMIN_PAGE)
+        if caminho in ("/prestador", "/prestador.html"):
+            return self.pagina(PRESTADOR_PAGE)
 
         if caminho == "/api/health":
             return self.responder(200, {
@@ -328,6 +331,57 @@ class API(BaseHTTPRequestHandler):
                 lista.append(item)
             return self.responder(200, {
                 "ok": True, "total": len(lista), "profissionais": lista
+            })
+
+        if caminho == "/api/prestador/painel":
+            profissional_id = self.prestador_autorizado()
+            if not profissional_id:
+                return self.responder(401, {
+                    "ok": False, "erro": "Sessão inválida. Entre novamente."
+                })
+
+            with conectar() as db:
+                profissional = db.execute("""
+                    SELECT id, nome, whatsapp, regiao, servico, descricao,
+                           fotos, status_pagamento
+                    FROM profissionais
+                    WHERE id = ?
+                """, (profissional_id,)).fetchone()
+
+                if not profissional or str(
+                    profissional["status_pagamento"] or ""
+                ).strip().lower() != "pago":
+                    return self.responder(403, {
+                        "ok": False,
+                        "erro": "Pagamento pendente ou acesso suspenso."
+                    })
+
+                linhas = db.execute("""
+                    SELECT pp.id AS vinculo_id, pp.status,
+                           pp.atualizado_em, p.id AS pedido_id,
+                           p.cliente_nome, p.cliente_whatsapp,
+                           p.regiao, p.categoria, p.descricao,
+                           p.fotos, p.criado_em
+                    FROM pedidos_prestadores pp
+                    JOIN pedidos p ON p.id = pp.pedido_id
+                    WHERE pp.profissional_id = ?
+                    ORDER BY p.criado_em DESC
+                """, (profissional_id,)).fetchall()
+
+            pedidos_lista = []
+            for linha in linhas:
+                item = dict(linha)
+                try:
+                    item["fotos"] = json.loads(item["fotos"] or "[]")
+                except (ValueError, TypeError):
+                    item["fotos"] = []
+                pedidos_lista.append(item)
+
+            return self.responder(200, {
+                "ok": True,
+                "profissional": dict(profissional),
+                "total": len(pedidos_lista),
+                "pedidos": pedidos_lista
             })
 
         if caminho == "/api/admin/dashboard":
@@ -355,6 +409,13 @@ class API(BaseHTTPRequestHandler):
                            status_pagamento, pagamento_confirmado_em
                     FROM profissionais ORDER BY id DESC
                 """).fetchall()
+                clientes_total = db.execute("""
+                    SELECT COUNT(DISTINCT cliente_whatsapp) AS total
+                    FROM pedidos
+                """).fetchone()["total"]
+                pedidos_total = db.execute("""
+                    SELECT COUNT(*) AS total FROM pedidos
+                """).fetchone()["total"]
             return self.responder(200, {
                 "ok": True,
                 "profissionais": total,
@@ -363,10 +424,8 @@ class API(BaseHTTPRequestHandler):
                     {"categoria": r["servico"], "total": r["total"]}
                     for r in categorias
                 ],
-                "clientes": None,
-                "pedidos": None,
-                "clientes_pedidos_aviso":
-                    "Cadastro de clientes e envio de pedidos ainda não implementados.",
+                "clientes": clientes_total,
+                "pedidos": pedidos_total,
                 "pagamentos_confirmados_24h": pagamentos["quantidade"],
                 "faturamento_centavos_24h": pagamentos["total"]
             })
@@ -376,7 +435,7 @@ class API(BaseHTTPRequestHandler):
     def do_POST(self):
         caminho = self.path.split("?", 1)[0]
 
-        if caminho not in ("/api/profissionais", "/api/admin/pagamentos", "/api/admin/profissionais/status", "/api/prestador/login"):
+        if caminho not in ("/api/profissionais", "/api/admin/pagamentos", "/api/admin/profissionais/status", "/api/prestador/login", "/api/pedidos"):
             return self.responder(404, {
                 "ok": False, "erro": "Rota não encontrada"
             })
@@ -394,6 +453,95 @@ class API(BaseHTTPRequestHandler):
             dados = json.loads(self.rfile.read(tamanho).decode("utf-8"))
             if not isinstance(dados, dict):
                 raise ValueError("Objeto inválido")
+
+            if caminho == "/api/pedidos":
+                nome = str(dados.get("nome", "")).strip()
+                whatsapp = "".join(
+                    c for c in str(dados.get("whatsapp", "")) if c.isdigit()
+                )
+                if len(whatsapp) in (10, 11):
+                    whatsapp = "55" + whatsapp
+                elif len(whatsapp) not in (12, 13) or not whatsapp.startswith("55"):
+                    return self.responder(400, {
+                        "ok": False, "erro": "Informe um WhatsApp válido com DDD."
+                    })
+
+                regiao = str(dados.get("regiao", "")).strip()
+                categoria = str(dados.get("categoria", "")).strip()
+                descricao = str(dados.get("descricao", "")).strip()
+                fotos = dados.get("fotos", [])
+
+                if not nome or len(nome) > 100:
+                    return self.responder(400, {
+                        "ok": False, "erro": "Informe o nome do cliente."
+                    })
+                if not regiao or len(regiao) > 150:
+                    return self.responder(400, {
+                        "ok": False, "erro": "Informe a região do serviço."
+                    })
+                if not categoria or len(categoria) > 100:
+                    return self.responder(400, {
+                        "ok": False, "erro": "Escolha a categoria do serviço."
+                    })
+                if not descricao or len(descricao) > 3000:
+                    return self.responder(400, {
+                        "ok": False, "erro": "Descreva o serviço em até 3000 caracteres."
+                    })
+                if not isinstance(fotos, list) or len(fotos) > 4:
+                    return self.responder(400, {
+                        "ok": False, "erro": "Envie no máximo 4 fotos."
+                    })
+                if any(not isinstance(f, str) or len(f) > 2_000_000 for f in fotos):
+                    return self.responder(400, {
+                        "ok": False, "erro": "Uma das fotos é muito grande."
+                    })
+
+                agora = datetime.now(timezone.utc).isoformat()
+
+                with conectar() as db:
+                    if POSTGRES:
+                        cur = db.execute("""
+                            INSERT INTO pedidos
+                            (cliente_nome, cliente_whatsapp, regiao,
+                             categoria, descricao, fotos, criado_em)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                            RETURNING id
+                        """, (
+                            nome, whatsapp, regiao, categoria,
+                            descricao, json.dumps(fotos), agora
+                        ))
+                        pedido_id = cur.fetchone()["id"]
+                    else:
+                        cur = db.execute("""
+                            INSERT INTO pedidos
+                            (cliente_nome, cliente_whatsapp, regiao,
+                             categoria, descricao, fotos, criado_em)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """, (
+                            nome, whatsapp, regiao, categoria,
+                            descricao, json.dumps(fotos), agora
+                        ))
+                        pedido_id = cur.lastrowid
+
+                    profissionais = db.execute("""
+                        SELECT id FROM profissionais
+                        WHERE LOWER(TRIM(servico)) = LOWER(TRIM(?))
+                          AND LOWER(TRIM(COALESCE(status_pagamento, ''))) = 'pago'
+                    """, (categoria,)).fetchall()
+
+                    for profissional in profissionais:
+                        db.execute("""
+                            INSERT INTO pedidos_prestadores
+                            (pedido_id, profissional_id, status, atualizado_em)
+                            VALUES (?, ?, 'pendente', ?)
+                        """, (pedido_id, profissional["id"], agora))
+
+                return self.responder(201, {
+                    "ok": True,
+                    "pedido_id": pedido_id,
+                    "profissionais_notificados": len(profissionais),
+                    "mensagem": "Pedido recebido com sucesso."
+                })
 
             if caminho == "/api/prestador/login":
                 identificador = str(

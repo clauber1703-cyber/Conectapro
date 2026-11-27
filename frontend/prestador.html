@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>Área do Profissional | ConectaPro</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6fb;color:#172235;font-family:Arial, sans-serif}
+header{background:#101827;color:white;padding:22px max(18px,calc((100% - 1050px)/2))}
+.brand{font-size:12px;letter-spacing:2px;color:#9eb7e8;font-weight:bold}
+.logo{font-size:28px;font-weight:900;margin-top:5px}.logo span{color:#62a0ff}
+main{max-width:1050px;margin:25px auto;padding:0 17px 45px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:25px;margin:0 0 5px}h2{font-size:19px;margin:0 0 14px}
+.muted{color:#65738a;font-size:13px}
+button,.btn{border:0;border-radius:10px;padding:11px 15px;background:#2563eb;color:white;font-weight:bold;cursor:pointer;text-decoration:none;display:inline-block}
+.light{background:#e8eef8;color:#24344d}
+.green{background:#159765}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0}
+.stat,.card{background:white;border:1px solid #e4eaf2;border-radius:15px;padding:17px}
+.stat strong{display:block;font-size:27px;margin-top:6px}
+.layout{display:grid;grid-template-columns:310px 1fr;gap:15px;align-items:start}
+.info{font-size:14px;line-height:1.6;overflow-wrap:anywhere;margin:8px 0}
+.request{border:1px solid #e4eaf2;border-radius:12px;padding:14px;margin:12px 0}
+.request h3{font-size:16px;margin:0 0 8px}
+.request p{font-size:14px;line-height:1.5;margin:7px 0}
+.status{display:inline-block;background:#edf2fa;border-radius:20px;padding:5px 9px;font-size:12px;font-weight:bold}
+.empty{padding:22px;text-align:center;color:#65738a;background:#f8faff;border-radius:12px}
+.sac{margin-top:15px;background:#eaf7f0;border:1px solid #c9ead7;border-radius:14px;padding:17px}
+.sac a{color:#087f5b;font-weight:bold}
+#erro{color:#b42318;font-weight:bold}
+@media(max-width:700px){.layout{grid-template-columns:1fr}.grid{grid-template-columns:repeat(3,1fr)}.stat{padding:12px}.stat strong{font-size:22px}.top{align-items:flex-start}}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand">NM TECH APRESENTA</div>
+ <div class="logo">Conecta<span>Pro</span></div>
+ <div class="muted" style="color:#c3d0e4">Área exclusiva do profissional</div>
+</header>
+<main>
+ <div class="top">
+  <div><h1>Olá, <span id="nome-topo">profissional</span>!</h1><div class="muted">Bem-vindo à sua área profissional.</div></div>
+  <button class="light" id="sair">Sair da conta</button>
+ </div>
+ <p id="erro"></p>
+ <section class="grid">
+  <div class="stat"><span class="muted">Pedidos recebidos</span><strong id="total">—</strong></div>
+  <div class="stat"><span class="muted">Em andamento</span><strong id="andamento">—</strong></div>
+  <div class="stat"><span class="muted">Serviços concluídos</span><strong id="concluidos">—</strong></div>
+ </section>
+ <div class="layout">
+  <aside>
+   <section class="card">
+    <h2>Meu perfil</h2>
+    <div id="perfil" class="info">Carregando seus dados...</div>
+   </section>
+   <section class="card" style="margin-top:15px">
+    <h2>Avaliações dos clientes</h2>
+    <p class="muted">As notas e estrelas serão exibidas quando o sistema de avaliações reais dos clientes estiver disponível.</p>
+    <strong>— / 5</strong>
+    <p class="muted">Nenhuma avaliação cadastrada.</p>
+   </section>
+   <section class="sac">
+    <strong>Precisa de ajuda?</strong>
+    <p class="info">Fale com o atendimento ConectaPro pelo nosso SAC.</p>
+    <a href="https://wa.me/5511948527576?text=Ol%C3%A1!%20Preciso%20de%20ajuda%20com%20o%20ConectaPro." target="_blank" rel="noopener">WhatsApp: (11) 94852-7576</a>
+   </section>
+  </aside>
+  <section class="card">
+   <h2>Pedidos de clientes</h2>
+   <p class="muted">Acompanhe as solicitações encaminhadas para você.</p>
+   <div id="pedidos"><div class="empty">Carregando pedidos...</div></div>
+  </section>
+ </div>
+</main>
+<script>
+(async()=>{
+ const token=localStorage.getItem('conectapro_token_prestador');
+ const sair=()=>{localStorage.removeItem('conectapro_token_prestador');localStorage.removeItem('conectapro_prestador');location.href='/'};
+ document.getElementById('sair').addEventListener('click',sair);
+ if(!token){location.href='/';return}
+ const erro=document.getElementById('erro');
+ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const data=s=>{if(!s)return 'Data não informada';const d=new Date(s);return isNaN(d)?esc(s):d.toLocaleString('pt-BR')};
+ try{
+  const r=await fetch('/api/prestador/painel',{headers:{Authorization:'Bearer '+token}});
+  const d=await r.json();
+  if(!r.ok||!d.ok){if(r.status===401||r.status===403){sair();return}throw Error(d.erro||'Não foi possível carregar o painel.')}
+  const p=d.profissional||{},pedidos=d.pedidos||[];
+  document.getElementById('nome-topo').textContent=p.nome||'profissional';
+  document.getElementById('perfil').innerHTML=
+   '<strong>'+esc(p.nome)+'</strong>'+
+   '<div class="info"><b>Serviço:</b> '+esc(p.servico||'Não informado')+'</div>'+
+   '<div class="info"><b>Região:</b> '+esc(p.regiao||'Não informada')+'</div>'+
+   '<div class="info"><b>WhatsApp:</b> '+esc(p.whatsapp||'Não informado')+'</div>'+
+   '<div class="info"><b>Descrição:</b> '+esc(p.descricao||'Sem descrição cadastrada')+'</div>'+
+   '<div class="info"><b>Pagamento:</b> <span class="status">Confirmado</span></div>';
+  const concluidos=pedidos.filter(x=>String(x.status).toLowerCase()==='concluido'||String(x.status).toLowerCase()==='concluído').length;
+  const andamento=pedidos.filter(x=>['em andamento','andamento'].includes(String(x.status).toLowerCase())).length;
+  document.getElementById('total').textContent=pedidos.length;
+  document.getElementById('andamento').textContent=andamento;
+  document.getElementById('concluidos').textContent=concluidos;
+  const area=document.getElementById('pedidos');
+  if(!pedidos.length){area.innerHTML='<div class="empty">Você ainda não recebeu pedidos de clientes.</div>';return}
+  area.innerHTML=pedidos.map(x=>{
+   const whats=String(x.cliente_whatsapp||'').replace(/\D/g,'');
+   const contato=whats?'<a class="btn green" target="_blank" rel="noopener" href="https://wa.me/'+(whats.startsWith('55')?whats:'55'+whats)+'">Conversar com cliente</a>':'';
+   return '<article class="request"><h3>'+esc(x.categoria||'Solicitação de serviço')+'</h3>'+
+    '<span class="status">'+esc(x.status||'pendente')+'</span>'+
+    '<p><b>Cliente:</b> '+esc(x.cliente_nome)+'</p>'+
+    '<p><b>Região:</b> '+esc(x.regiao)+'</p>'+
+    '<p><b>Descrição:</b> '+esc(x.descricao)+'</p>'+
+    '<p class="muted">Recebido em: '+data(x.criado_em)+'</p>'+
+    '<div class="actions">'+contato+'</div></article>';
+  }).join('');
+ }catch(e){erro.textContent=e.message||'Erro ao carregar o painel.';document.getElementById('pedidos').innerHTML='<div class="empty">Não foi possível carregar os pedidos.</div>'}
+})();
+</script>
+</body>
+</html>
